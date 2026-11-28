@@ -5,6 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const reg = $("registerForm");
   const login = $("loginForm");
+  const recovery = $("recoveryForm");
   const toastNode = $("toast");
   let supabaseClient = null;
   let toastTimer;
@@ -21,7 +22,9 @@
     const button = form.querySelector('button[type="submit"]');
     button.disabled = busy;
     button.style.opacity = busy ? ".65" : "1";
-    button.textContent = busy ? "Please wait…" : (form === reg ? "Create partner account →" : "Log in to partner studio →");
+    button.textContent = busy
+      ? "Please wait…"
+      : (form === reg ? "Create partner account →" : form === recovery ? "Save new password →" : "Log in to partner studio →");
   }
 
   function partnerType(value) {
@@ -67,9 +70,50 @@
     return data;
   }
 
+  // What kind of link did the user land from? Captured before supabase-js clears the URL.
+  const landingUrl = window.location.hash + window.location.search;
+  const recoveryLanding = /type=recovery/.test(landingUrl) || /[?&]password-reset=1/.test(landingUrl);
+  const confirmLanding = !recoveryLanding && /access_token=|[?&]code=/.test(landingUrl);
+  let interactiveAuth = false;
+  let landingHandled = false;
+
   if (validConfig && window.supabase?.createClient) {
     supabaseClient = window.supabase.createClient(config.url, config.publishableKey, {
       auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+    });
+  }
+
+  function showRecovery() {
+    reg.classList.add("hidden");
+    login.classList.add("hidden");
+    recovery.classList.remove("hidden");
+    const tabs = document.querySelector(".tabs");
+    if (tabs) tabs.classList.add("hidden");
+    $("heading").textContent = "Set a new password";
+    $("subheading").textContent = "Choose a new password for your partner account.";
+  }
+
+  if (supabaseClient) {
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || (recoveryLanding && event === "SIGNED_IN" && session)) {
+        showRecovery();
+        return;
+      }
+      // Email-confirmation link: save the partner profile once, then open the portal.
+      if (event === "SIGNED_IN" && session && confirmLanding && !interactiveAuth && !landingHandled) {
+        landingHandled = true;
+        setTimeout(async () => {
+          try {
+            const status = await savePartnerProfile(session.user);
+            toast(status === "active"
+              ? "Email confirmed. Your account is active."
+              : "Email confirmed. Your partner profile is saved and awaiting admin verification/activation.");
+            window.location.replace("./index.html");
+          } catch (error) {
+            toast(error.message || "Email confirmed, but the partner profile could not be saved.", true);
+          }
+        }, 0);
+      }
     });
   }
 
@@ -111,6 +155,7 @@
     }
 
     setBusy(reg, true);
+    interactiveAuth = true;
     const values = Object.fromEntries(new FormData(reg).entries());
     const metadata = {
       full_name: values.fullName.trim(),
@@ -162,6 +207,7 @@
       return;
     }
     setBusy(login, true);
+    interactiveAuth = true;
     try {
       const { data, error } = await supabaseClient.auth.signInWithPassword({
         email: $("loginEmail").value.trim().toLowerCase(),
@@ -177,6 +223,36 @@
       toast(error.message || "Login failed or partner profile could not be saved.", true);
     } finally {
       setBusy(login, false);
+    }
+  });
+
+  recovery.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!recovery.reportValidity()) return;
+    if ($("newPassword").value !== $("confirmNewPassword").value) {
+      toast("The two passwords do not match.", true);
+      return;
+    }
+    if (!supabaseClient) {
+      toast("Supabase is not configured yet. Add the project URL and publishable key in config.js.", true);
+      return;
+    }
+    setBusy(recovery, true);
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password: $("newPassword").value });
+      if (error) throw error;
+      await supabaseClient.auth.signOut();
+      window.history.replaceState(null, "", window.location.pathname);
+      recovery.reset();
+      recovery.classList.add("hidden");
+      const tabs = document.querySelector(".tabs");
+      if (tabs) tabs.classList.remove("hidden");
+      show("login");
+      toast("Password updated. Please log in with your new password.");
+    } catch (error) {
+      toast(error.message || "The password could not be updated. Request a new recovery email and try again.", true);
+    } finally {
+      setBusy(recovery, false);
     }
   });
 

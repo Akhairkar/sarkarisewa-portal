@@ -50,11 +50,16 @@
 <div class="login-extra"><label><input type="checkbox"> Remember me</label><a class="forgot" href="#" id="forgotLink">Forgot password?</a></div>
 <button class="submit" type="submit">Log in to partner studio <span>→</span></button>
 </form>
+<form id="recoveryForm" class="hidden">
+<div class="field"><label for="newPassword">New password</label><div class="password-wrap"><input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required><button class="show-pass" type="button" data-target="newPassword">Show</button></div></div>
+<div class="field"><label for="confirmNewPassword">Confirm new password</label><div class="password-wrap"><input id="confirmNewPassword" type="password" minlength="8" autocomplete="new-password" placeholder="Enter password again" required><button class="show-pass" type="button" data-target="confirmNewPassword">Show</button></div></div>
+<button class="submit" type="submit">Save new password <span>→</span></button>
+</form>
 <div class="or">SECURE PARTNER ACCESS</div>
 <div class="fineprint">Your password will be securely managed by the authentication provider. We will never store plain-text passwords in partner records.</div>
 </div></main></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="./config.js"></script>
 <script src="./auth-client.js"></script>
 </body>

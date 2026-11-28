@@ -20,6 +20,8 @@ const SITE = "https://sarkarisewaindia.com";
 const SKIP_DIRS = new Set([
   ".git", ".github", ".vscode", "web", "node_modules", "scripts", "automation", "supabase",
   "sql-to-run-in-supabase", "scratch", "cloudflare", "api", "jobs-daily",
+  // Partner Network is not public until the owner approves a production plan.
+  "partner-network",
 ]);
 // Extensions never published, anywhere in the tree.
 const SKIP_EXT = new Set([".py", ".ps1", ".md", ".sql", ".log", ".toml", ".csv", ".pyc"]);

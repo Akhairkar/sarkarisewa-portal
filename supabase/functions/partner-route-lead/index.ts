@@ -1,6 +1,6 @@
 // Internal lead-routing endpoint.
 // Deploy only as a trusted server function. Never call it from browser code.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "null",
@@ -47,7 +47,7 @@ Deno.serve(async (req: Request) => {
 
   if (error) {
     // Do not log or echo customer details or secret values.
-    return json({ error: "Lead routing failed", detail: error.message }, 500);
+    return json({ error: "Lead routing failed" }, 500);
   }
   return json(data ?? { assigned: false, reason: "empty_routing_result" });
 });

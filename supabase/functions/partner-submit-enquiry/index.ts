@@ -1,7 +1,7 @@
 // Public enquiry gateway. Deploy as a Supabase Edge Function.
 // Required server secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
 // TURNSTILE_SECRET_KEY, ALLOWED_ORIGINS (comma-separated exact origins).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "")
   .split(",").map((value) => value.trim()).filter(Boolean);

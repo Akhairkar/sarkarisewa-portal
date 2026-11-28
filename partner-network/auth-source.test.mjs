@@ -92,3 +92,22 @@ test("gateway hides raw database errors and calls the restricted intake RPC", ()
 test("gateway source contains no escaped newline syntax defect", () => {
   assert.doesNotMatch(gateway, /\\\\n\s*\}/);
 });
+
+test("password recovery form and pinned CDN version exist", () => {
+  const html = readFileSync(new URL("./auth.html", import.meta.url), "utf8");
+  const js = readFileSync(new URL("./auth-client.js", import.meta.url), "utf8");
+  assert.match(html, /id="recoveryForm"/);
+  assert.match(html, /supabase-js@2\.\d+\.\d+\/dist\/umd/);
+  assert.match(js, /PASSWORD_RECOVERY/);
+  assert.match(js, /updateUser\(\{\s*password/);
+});
+
+test("partner-network is excluded from the public site assembly", () => {
+  const src = readFileSync(new URL("../web/scripts/assemble.mjs", import.meta.url), "utf8");
+  assert.match(src, /"partner-network"/);
+});
+
+test("route-lead function does not echo database error text", () => {
+  const src = readFileSync(new URL("../supabase/functions/partner-route-lead/index.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /detail:\s*error\.message/);
+});

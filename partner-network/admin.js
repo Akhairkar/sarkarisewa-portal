@@ -1,7 +1,7 @@
 (() => {
  const cfg=window.PARTNER_SUPABASE_CONFIG||window.SUPABASE_CONFIG;
  const loginPanel=document.getElementById('loginPanel'),app=document.getElementById('adminApp'),notice=document.getElementById('loginNotice'),signOut=document.getElementById('signOut');
- let client=null,partners=[],leads=[];
+ let client=null,partners=[],leads=[],entering=false,entered=false;
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const statusOf=p=>p.verification_status==='rejected'?'rejected':p.account_status;
  function tell(msg){notice.textContent=msg;}
@@ -55,9 +55,14 @@
   renderLeads();
  }
  async function enter(){
+  if(entering||entered)return;
+  entering=true;
+  try{await enterOnce();}finally{entering=false;}
+ }
+ async function enterOnce(){
   const {data,error}=await client.rpc('partner_admin_is_authorized');
   if(error||data!==true){loginPanel.hidden=false;app.hidden=true;signOut.hidden=false;tell('This account is not on the admin allowlist. Access denied.');return;}
-  loginPanel.hidden=true;app.hidden=false;signOut.hidden=false;await load();
+  loginPanel.hidden=true;app.hidden=false;signOut.hidden=false;entered=true;await load();
  }
  document.getElementById('loginForm').addEventListener('submit',async e=>{e.preventDefault();if(!client)return tell('Supabase configuration is missing.');const b=e.submitter;b.disabled=true;tell('Signing in…');const {error}=await client.auth.signInWithPassword({email:document.getElementById('email').value.trim(),password:document.getElementById('password').value});b.disabled=false;if(error)return tell(error.message);await enter();});
  signOut.addEventListener('click',async()=>{if(client)await client.auth.signOut();location.reload();});
@@ -92,5 +97,5 @@
  if(!cfg||!cfg.url||!cfg.publishableKey||/YOUR_SUPABASE/.test(cfg.url+cfg.publishableKey)){tell('Supabase project URL and publishable key are not configured yet.');return;}
  client=window.supabase.createClient(cfg.url,cfg.publishableKey);
  client.auth.getSession().then(({data,error})=>{if(error)return tell(error.message);if(data.session)enter();});
- client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){app.hidden=true;loginPanel.hidden=false;signOut.hidden=true;}else if(event==='SIGNED_IN'&&session)enter();});
+ client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){entered=false;app.hidden=true;loginPanel.hidden=false;signOut.hidden=true;}else if(event==='SIGNED_IN'&&session)enter();});
 })();

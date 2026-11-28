@@ -26,7 +26,7 @@ This is a database-driven module, not a generated page per partner.
 - One lead detail/list template.
 - One admin partner/lead control surface.
 - One private database schema: `partner_network`.
-- Public enquiries are accepted through a consent-backed RPC; assignment and quota charging happen on a trusted server/Edge Function.
+- Public enquiries go through the Turnstile-protected Edge Function `partner-submit-enquiry` (exact Origin allowlist, 16 KB body cap, consent required). It calls `public.partner_submit_customer_lead`, which only the service role can execute. Matching and the quota charge then happen inside the database in the same transaction.
 - Supabase Auth is used for identity. Partner-created passwords are handled by Supabase Auth, never stored in application tables.
 - After a confirmed sign-in, the client calls `public.partner_complete_registration`; this SECURITY INVOKER RPC derives the user ID/email from the authenticated JWT and writes only editable profile/service/area fields. Account status, verification, premium and quota values remain database-controlled.
 - Existing `csc_centres`, `csc_claims`, `service_requests`, and existing account pages are not rewritten. Legacy migration is an explicit later step.
@@ -41,7 +41,8 @@ This is a database-driven module, not a generated page per partner.
 | `partner_entitlements` | 10-lead trial quota and future premium entitlement |
 | `customer_leads` | Consent-backed enquiries from service pages |
 | `lead_assignments` | Exclusive assignment and partner workflow status |
-| `lead_status_history` | Auditable status transitions |\n| `partner_notifications` | Private partner-scoped alerts for new assignments; excludes customer PII |
+| `lead_status_history` | Auditable status transitions |
+| `partner_notifications` | Private partner-scoped alerts for new assignments; excludes customer PII |
 
 ## Security and operational boundaries
 
@@ -50,7 +51,7 @@ This is a database-driven module, not a generated page per partner.
 3. Quota is charged transactionally when a trusted service creates an assignment.
 4. Only a trusted service can assign leads or alter verification/premium entitlements.
 5. Customer phone/name are exposed only to the assigned partner after the customer consents to sharing.
-6. Duplicate/rate-limited submissions are rejected by the intake RPC.
+6. Duplicate/rate-limited submissions are rejected by the intake RPC. A routing error never loses an enquiry: the lead stays `new` and Admin can retry.
 7. Retention review is scheduled for 180 days; final deletion/retention policy must be approved before launch.
 8. Push subscription endpoints and keys must be protected; browser permission is not assumed.
 9. Status changes are constrained and logged. Admin dispute handling is a later phase.
@@ -63,7 +64,7 @@ This is a database-driven module, not a generated page per partner.
 - [ ] Review migration against the live Supabase schema and current policies.
 - [x] Add responsive partner registration/login UI preview (`auth.html`).
 - [x] Wire registration, password login and password-reset requests to the Supabase Auth client scaffold.
-- [ ] Configure the project URL/publishable key and verify email confirmation + recovery redirects.
+- [~] Test project URL/publishable key configured in `config.js`. Email confirmation landing and password-recovery (new-password form) are implemented; they still need a manual check in a browser with a real mailbox.
 - [x] Add the authenticated profile-completion RPC and client onboarding call (SQL draft only; not deployed or live-tested).
 - [x] Add authenticated portal gate: checks session + own approval status via a minimal RPC; hides all sample dashboard metrics and lead rows.
 - [x] Add live dashboard rendering for approved partners; shows only their assigned leads and provides guarded status actions (requires reviewed SQL deployment).
@@ -75,17 +76,32 @@ This is a database-driven module, not a generated page per partner.
 - [x] Auto-attempt routing immediately after a public enquiry is inserted (database trigger; unmatched leads remain new for trusted retry).
 - [x] Add Admin-only lead directory, customer enquiry details, assignment visibility and audited unmatched-lead retry controls.
 - [ ] Add legacy partner invitation/import.
-- [x] Add private in-dashboard notification inbox, assignment trigger, unread count and mark-as-read RPCs (test project migration applied; authenticated runtime test pending).\n- [ ] Add optional browser push notifications.
+- [x] Add private in-dashboard notification inbox, assignment trigger, unread count and mark-as-read RPCs (test project migration applied; authenticated runtime test pending).
+- [ ] Add optional browser push notifications.
 - [ ] Add performance-based eligibility and premium feature controls.
-- [ ] Test RLS with two partner accounts, Admin, anonymous visitor and service-role routing.\n- [x] Run initial test-project catalog checks: 10/10 partner tables have RLS enabled; no Admin or partner records seeded; public lead intake remains callable; anonymous lead-status update is revoked.\n- [ ] Complete authenticated end-to-end tests for assignment, notification delivery and cross-partner isolation.
-- [ ] Verify quota trigger rejects assignments unless partner is both verified and active (enforced in migration draft).
+- [x] Test RLS with two partner accounts, Admin, anonymous visitor and service-role routing (`RUNTIME-TESTS.sql`, 11 sections, all passed on the test project 28 Nov 2026; synthetic data, rolled back).
+- [x] Run initial test-project catalog checks: 10/10 partner tables have RLS enabled; no Admin or partner records seeded; public lead intake remains callable; anonymous lead-status update is revoked.
+- [x] Authenticated database-level tests for assignment, notification delivery and cross-partner isolation. Browser end-to-end tests are still pending (need Edge Functions deployed and a Turnstile key).
+- [x] Quota: 10 free leads used, 11th lead stays `new`; pending/suspended partners cannot receive or update leads (covered by `RUNTIME-TESTS.sql`).
 - [ ] Obtain explicit approval before any merge or production deployment.
 
 ## Migration
 
 File: `supabase/partner-network-foundation.sql`
 
-**Do not run this migration yet.** It is a reviewable, additive draft. The existing Supabase project must be checked for schema exposure settings, roles, existing objects, auth configuration and migration order first. No SQL has been executed against the live database.
+**Never run these against production until the owner approves a production plan.** They are applied only to the isolated test project `sarkarisewa-partner-test`.
+
+Order for a clean database (all in `supabase/`):
+
+1. `partner-network-foundation.sql`
+2. `partner-network-notifications.sql`
+3. `partner-network-public-intake-hardening.sql`
+4. `partner-network-security-hardening.sql`
+5. `partner-network-status-active-guard.sql`
+6. `partner-network-rpc-null-validation.sql`
+7. `partner-network-registration-routing-safety.sql`
+
+The test project history also has `partner_rpc_execute_hardening` and `partner_network_status_null_validation`, which have no file in the repo. Replay the seven files above into a fresh test database and re-run `RUNTIME-TESTS.sql` before relying on them (see `MERGE-READINESS.md`).
 
 
 ### Portal access guard
@@ -119,9 +135,10 @@ File: `supabase/partner-network-foundation.sql`
 
 - Demo page: `partner-network/demo-enquiry.html` (feature branch only).
 - The page has `noindex,nofollow`, is not linked from existing service pages, and does not edit any current public service page, title, metadata, canonical, URL, CSS or sitemap.
-- The form requires explicit consent before sending customer contact details to the public intake RPC. It validates mobile format and uses only the public Supabase publishable/anon key from `config.js`.
-- Successful submission creates a lead through `public.partner_submit_customer_lead`. A database AFTER INSERT trigger immediately attempts exclusive routing; the lead remains `new` if no eligible partner is available. The UI confirms matching was attempted without promising an assignment.
-- To test after approved setup: review/deploy the SQL migration, configure the public Supabase URL and publishable key in `config.js`, then open this page on the feature branch. No production site changes are made by this commit.
+- It posts to the `partner-submit-enquiry` Edge Function (not to the database directly) and needs a Turnstile site key in `config.js`.
+- The form requires explicit consent before sending customer contact details to the public intake RPC. It validates mobile format and uses only the public Supabase publishable key from `config.js`.
+- Successful submission creates a lead through the gateway, which calls `public.partner_submit_customer_lead`. A database AFTER INSERT trigger immediately attempts exclusive routing; the lead remains `new` if no eligible partner is available. The UI confirms matching was attempted without promising an assignment.
+- To test: deploy the two Edge Functions to the test project with their secrets, add the Turnstile site key to `config.js`, then open this page on the feature branch. No production site changes are made.
 - Existing service pages must remain untouched until the owner explicitly approves a later integration.
 
 
@@ -132,4 +149,12 @@ File: `supabase/partner-network-foundation.sql`
 - `public.partner_admin_retry_lead(lead_id)` permits an allowlisted Admin to retry only a lead still in `new` state. The result is written to `partner_network.admin_lead_action_history`.
 - Customer name, phone and enquiry details are visible only in this Admin-only RPC and to the partner who owns an assignment through the partner dashboard RPC.
 - Admin page changes are still feature-branch drafts; SQL has not been executed and the UI has not been runtime-tested.
-\n\n### Partner notification inbox\n\n- Migration: `supabase/partner-network-notifications.sql`. It creates a private `partner_notifications` table with RLS enabled and no direct client table grants.\n- An AFTER INSERT trigger on `partner_network.lead_assignments` creates one deduplicated notification for the assigned partner. Notification copy includes service and location only; customer name, phone and enquiry details are intentionally excluded.\n- `public.partner_get_notifications(limit)` returns only the signed-in active, verified partner's notifications and unread count. `public.partner_mark_notification_read(id)` updates only a notification owned by that partner. Both RPCs are authenticated-only.\n- `partner-live.js` renders the inbox, refresh action, unread count, mark-as-read and a link to the corresponding lead.\n- Database migration is applied to the test project. Authenticated browser flow and real assignment notification delivery still require test partner accounts and runtime tests.\n
+
+
+### Partner notification inbox
+
+- Migration: `supabase/partner-network-notifications.sql`. It creates a private `partner_notifications` table with RLS enabled and no direct client table grants.
+- An AFTER INSERT trigger on `partner_network.lead_assignments` creates one deduplicated notification for the assigned partner. Notification copy includes service and location only; customer name, phone and enquiry details are intentionally excluded.
+- `public.partner_get_notifications(limit)` returns only the signed-in active, verified partner's notifications and unread count. `public.partner_mark_notification_read(id)` updates only a notification owned by that partner. Both RPCs are authenticated-only.
+- `partner-live.js` renders the inbox, refresh action, unread count, mark-as-read and a link to the corresponding lead.
+- Database migration is applied to the test project. Authenticated browser flow and real assignment notification delivery still require test partner accounts and runtime tests.
