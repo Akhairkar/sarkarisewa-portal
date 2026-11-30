@@ -20,8 +20,6 @@ const SITE = "https://sarkarisewaindia.com";
 const SKIP_DIRS = new Set([
   ".git", ".github", ".vscode", "web", "node_modules", "scripts", "automation", "supabase",
   "sql-to-run-in-supabase", "scratch", "cloudflare", "api", "jobs-daily",
-  // Partner Network is not public until the owner approves a production plan.
-  "partner-network",
 ]);
 // Extensions never published, anywhere in the tree.
 const SKIP_EXT = new Set([".py", ".ps1", ".md", ".sql", ".log", ".toml", ".csv", ".pyc"]);
@@ -43,6 +41,7 @@ function copyTree(src, dst, isRoot) {
       if (SKIP_EXT.has(ext)) continue;
       if (isRoot && !ROOT_EXT.has(ext) && !ROOT_ALLOW.has(ent.name)) continue;
       if (ent.name === "requirements.txt") continue;
+      if (ent.name.endsWith(".test.mjs")) continue; // unit tests are never published
       fs.mkdirSync(dst, { recursive: true });
       fs.copyFileSync(from, to);
     }
