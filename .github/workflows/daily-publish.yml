@@ -1,0 +1,38 @@
+name: Daily publish (one page)
+
+# Publishes the next queued page, at most one per day. Queue: publish-queue/.
+# Empty queue = no commit. The push does not start "Deploy site" by itself
+# (GitHub does not chain workflows from GITHUB_TOKEN pushes), so Deploy site's
+# own 2-hour schedule picks the page up.
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 08:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish next queued page
+        run: node scripts/publish-next.mjs
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          git commit -q -m "Publish queued page (daily drip)"
+          git push
